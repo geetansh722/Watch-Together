@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Watch together</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Home Screen -->
+    <div class="home-screen" id="homeScreen">
+        <h1>🎬 Watch Together</h1>
+        <div class="home-options">
+            <input type="text" id="nameInput" class="name-input" placeholder="Enter your name" value="User">
+            
+            <button class="create-room-btn" onclick="createRoom()">Create Room</button>
+            
+            <input type="text" id="joinRoomInput" class="room-key-input" placeholder="Enter room key">
+            <button class="join-room-btn" onclick="joinRoom()">Join Room</button>
+            
+            <div id="roomKeyShow" class="room-key-display hidden">
+                Room Key: <span id="generatedKey"></span>
+                <br><small>Share this key with your friend</small>
+                <br><button onclick="enterRoom()" style="margin-top: 10px; padding: 8px 20px; background: white; color: #2ecc71; border: none; border-radius: 5px; cursor: pointer;">Enter Room</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main App Screen -->
+    <div class="app-screen" id="appScreen">
+        <div class="video-container" id="videoContainer">
+            <!-- Upload Button (shows only when no video) -->
+            <button class="upload-btn" id="uploadBtn" onclick="document.getElementById('videoFile').click()">
+                📁 Upload Movie
+            </button>
+            <input type="file" id="videoFile" class="file-input" accept="video/*">
+
+            <!-- Video Element -->
+            <video id="mainVideo">
+                <source src="" type="video/mp4">
+                Your browser does not support video.
+            </video>
+
+            <!-- Video Controls (shows only when video is loaded) -->
+            <div class="video-controls" id="videoControls">
+                <button class="control-btn" id="backBtn" onclick="seekBackward()">⏪ -10s</button>
+                <button class="control-btn primary" id="playPauseBtn" onclick="togglePlayPause()">▶️ Play</button>
+                <button class="control-btn" id="forwardBtn" onclick="seekForward()">⏩ +10s</button>
+            </div>
+
+            <!-- Chat Toggle Button -->
+            <button class="chat-toggle-btn" id="chatToggleBtn" onclick="toggleChat()">💬</button>
+
+            <!-- Chat Container -->
+            <div class="chat-container" id="chatContainer">
+                <div class="chat-header">Chat</div>
+                <div class="chat-messages" id="chatMessages">
+                    <!-- No system messages by default -->
+                </div>
+                <div class="chat-input-container">
+                    <input type="text" class="chat-input" id="chatInput" placeholder="Type message..." onkeypress="handleEnter(event)">
+                    <button class="send-btn" onclick="sendMessage()">Send</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // App State
+        let currentRoom = null;
+        let roomKey = null;
+        let userName = 'User';
+        let isConnected = false;
+        let videoLoaded = false;
+        let chatOpen = false;
+        let controlsTimeout = null;
+
+        // Video element
+        const video = document.getElementById('mainVideo');
+        const videoContainer = document.getElementById('videoContainer');
+
+        // Simple room storage (in real app, this would be server-side)
+        let rooms = {};
+
+        function generateRoomKey() {
+            return Math.random().toString(36).substring(2, 8).toUpperCase();
+        }
+
+        function createRoom() {
+            userName = document.getElementById('nameInput').value.trim() || 'User';
+            roomKey = generateRoomKey();
+            currentRoom = roomKey;
+            
+            // Show room key
+            document.getElementById('generatedKey').textContent = roomKey;
+            document.getElementById('roomKeyShow').classList.remove('hidden');
+            
+            // Store room
+            rooms[roomKey] = {
+                users: [userName],
+                videoSrc: null,
+                videoTime: 0,
+                isPlaying: false
+            };
+        }
+
+        function joinRoom() {
+            const key = document.getElementById('joinRoomInput').value.trim().toUpperCase();
+            userName = document.getElementById('nameInput').value.trim() || 'User';
+            
+            if (!key) {
+                alert('Please enter a room key');
+                return;
+            }
+            
+            if (!rooms[key]) {
+                rooms[key] = {
+                    users: [],
+                    videoSrc: null,
+                    videoTime: 0,
+                    isPlaying: false
+                };
+            }
+            
+            currentRoom = key;
+            roomKey = key;
+            rooms[key].users.push(userName);
+            
+            enterRoom();
+        }
+
+        function enterRoom() {
+            document.getElementById('homeScreen').style.display = 'none';
+            document.getElementById('appScreen').style.display = 'block';
+            isConnected = true;
+            
+            // Load existing video if any
+            if (rooms[currentRoom] && rooms[currentRoom].videoSrc) {
+                video.src = rooms[currentRoom].videoSrc;
+                video.currentTime = rooms[currentRoom].videoTime;
+                showVideoControls();
+            }
+            
+            // Hide controls after 10 seconds
+            hideControlsAfterDelay();
+        }
+
+        // Video upload handler
+        document.getElementById('videoFile').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (file) {
+                const url = URL.createObjectURL(file);
+                video.src = url;
+                videoLoaded = true;
+                
+                // Hide upload button and show controls
+                document.getElementById('uploadBtn').style.display = 'none';
+                showVideoControls();
+                
+                // Store in room
+                if (currentRoom && rooms[currentRoom]) {
+                    rooms[currentRoom].videoSrc = url;
+                    rooms[currentRoom].videoTime = 0;
+                }
+                
+                // Reset controls timeout
+                resetControlsTimeout();
+            }
+        });
+
+        function showVideoControls() {
+            document.getElementById('videoControls').classList.remove('hidden');
+            document.getElementById('chatToggleBtn').classList.remove('hidden');
+            document.getElementById('uploadBtn').style.display = 'none';
+            
+            // Reset the cursor and controls timeout
+            videoContainer.style.cursor = 'default';
+            resetControlsTimeout();
+        }
+
+        function hideControls() {
+            document.getElementById('videoControls').classList.add('hidden');
+            document.getElementById('chatToggleBtn').classList.add('hidden');
+            videoContainer.style.cursor = 'none';
+        }
+
+        function resetControlsTimeout() {
+            // Clear existing timeout
+            if (controlsTimeout) {
+                clearTimeout(controlsTimeout);
+            }
+            
+            // Set new timeout to hide controls after 10 seconds
+            controlsTimeout = setTimeout(hideControls, 10000);
+        }
+
+        function hideControlsAfterDelay() {
+            // Hide controls after 3 seconds initially
+            setTimeout(hideControls, 3000);
+        }
+
+        // Show controls when video container is clicked
+        videoContainer.addEventListener('click', function(e) {
+            // Don't show controls if click is on a button or in chat
+            if (e.target.closest('.video-controls') || 
+                e.target.closest('.chat-toggle-btn') || 
+                e.target.closest('.chat-container')) {
+                return;
+            }
+            
+            showVideoControls();
+        });
+
+        function togglePlayPause() {
+            if (video.paused) {
+                video.play();
+                document.getElementById('playPauseBtn').textContent = '⏸️ Pause';
+            } else {
+                video.pause();
+                document.getElementById('playPauseBtn').textContent = '▶️ Play';
+            }
+            
+            // Update room state
+            if (currentRoom && rooms[currentRoom]) {
+                rooms[currentRoom].isPlaying = !video.paused;
+                rooms[currentRoom].videoTime = video.currentTime;
+            }
+            
+            // Reset controls timeout
+            resetControlsTimeout();
+        }
+
+        function seekBackward() {
+            video.currentTime = Math.max(0, video.currentTime - 10);
+            updateRoomTime();
+            resetControlsTimeout();
+        }
+
+        function seekForward() {
+            video.currentTime = Math.min(video.duration, video.currentTime + 10);
+            updateRoomTime();
+            resetControlsTimeout();
+        }
+
+        function updateRoomTime() {
+            if (currentRoom && rooms[currentRoom]) {
+                rooms[currentRoom].videoTime = video.currentTime;
+            }
+        }
+
+        // Video event listeners
+        video.addEventListener('loadeddata', function() {
+            videoLoaded = true;
+            showVideoControls();
+        });
+
+        video.addEventListener('timeupdate', function() {
+            updateRoomTime();
+        });
+
+        // Chat functions
+        function toggleChat() {
+            chatOpen = !chatOpen;
+            const chatContainer = document.getElementById('chatContainer');
+            const chatBtn = document.getElementById('chatToggleBtn');
+            
+            if (chatOpen) {
+                chatContainer.classList.add('show');
+                chatBtn.textContent = '✖️';
+            } else {
+                chatContainer.classList.remove('show');
+                chatBtn.textContent = '💬';
+            }
+            
+            // Reset controls timeout when interacting with chat
+            resetControlsTimeout();
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('chatInput');
+            const message = input.value.trim();
+            
+            if (message && isConnected) {
+                addChatMessage(userName, message, true);
+                input.value = '';
+            }
+            
+            // Reset controls timeout
+            resetControlsTimeout();
+        }
+
+        function handleEnter(event) {
+            if (event.key === 'Enter') {
+                sendMessage();
+            }
+        }
+
+        function addChatMessage(sender, message, isOwn = false) {
+            const messagesContainer = document.getElementById('chatMessages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message' + (isOwn ? ' own' : ' other');
+            
+            messageDiv.innerHTML = `
+                <div class="message-sender">${sender}</div>
+                <div>${message}</div>
+            `;
+            
+            messagesContainer.appendChild(messageDiv);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('Watch Together App Ready');
+            
+            // Hide controls initially
+            document.getElementById('videoControls').classList.add('hidden');
+            document.getElementById('chatToggleBtn').classList.add('hidden');
+        });
+    </script>
+</body>
+</html>
